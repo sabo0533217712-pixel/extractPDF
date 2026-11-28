@@ -19,15 +19,20 @@ def extract():
         data = file_obj.read()
         filename = file_obj.filename
     else:
+        raw = request.get_data()
+        # try JSON first, then raw URL string
         body = request.get_json(silent=True) or {}
         url = body.get("url") or body.get("data")
-        if url and url.startswith("http"):
-            # Make "Get a File" returns a URL
+        if not url:
+            raw_str = raw.decode("utf-8", errors="ignore").strip()
+            if raw_str.startswith("http"):
+                url = raw_str
+        if url:
             with urllib.request.urlopen(url) as r:
                 data = r.read()
-            filename = url.split("/")[-1]
+            filename = url.split("/")[-1].split("?")[0]
         else:
-            data = request.get_data()
+            data = raw
             filename = request.headers.get("X-Filename", "file.pdf")
 
     if not data:
