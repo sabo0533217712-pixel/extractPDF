@@ -7,24 +7,15 @@ from pathlib import Path
 TOLERANCE = 5
 
 
-def fix_amount(text: str) -> str:
-    # דפוס: '6660\n.' או '550000\n, .' - ספרות + שורה חדשה + פיסוק
+def fix_amount(text: str) -> float:
     digits = re.sub(r"[^\d]", "", text)
     if not digits:
-        return text.strip()
+        return None
     has_decimal = "." in text
-    has_thousands = "," in text
-    if has_decimal and has_thousands:
-        # X,XXX.XX - שתי ספרות אחרונות הן עשרוניות
+    if has_decimal:
         integer, decimal = digits[:-2], digits[-2:]
-    elif has_decimal and not has_thousands:
-        # XX.XX - שתי ספרות אחרונות הן עשרוניות
-        integer, decimal = digits[:-2], digits[-2:]
-    else:
-        return digits
-    integer = integer.lstrip("0") or "0"
-    integer_fmt = ",".join(re.findall(r"\d{1,3}(?=(?:\d{3})*$)", integer))
-    return f"{integer_fmt}.{decimal}"
+        return float(f"{integer or '0'}.{decimal}")
+    return float(digits)
 
 
 def is_reversed_hebrew(text: str) -> bool:
