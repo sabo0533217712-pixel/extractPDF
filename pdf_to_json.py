@@ -51,8 +51,8 @@ def cell_text_from_words(words: list, bbox: tuple) -> str:
         if w[0] >= x0 - TOLERANCE and w[2] <= x1 + TOLERANCE
         and w[1] >= y0 - TOLERANCE and w[3] <= y1 + TOLERANCE
     ]
-    # מיין משמאל לימין (סדר קריאה עברית)
-    in_cell.sort(key=lambda w: -w[0])
+    # מיין לפי שורה (y) ואז RTL בתוך כל שורה (x יורד)
+    in_cell.sort(key=lambda w: (round(w[1] / 5) * 5, -w[0]))
     return " ".join(w[4] for w in in_cell)
 
 
