@@ -2,7 +2,8 @@ import tempfile
 import os
 import urllib.request
 from flask import Flask, request, jsonify
-from pdf_to_json import extract_tables
+from pdf_to_json import extract_tables, extract_checks, _is_checks_pdf
+import pymupdf
 
 app = Flask(__name__)
 
@@ -44,6 +45,12 @@ def extract():
         tmp.write(data)
         tmp_name = tmp.name
     try:
+        doc = pymupdf.open(tmp_name)
+        first_words = doc[0].get_text("words") if doc.page_count else []
+        doc.close()
+        if _is_checks_pdf(first_words):
+            records = extract_checks(tmp_name)
+            return jsonify({"file": filename, "type": "שיקים", "count": len(records), "records": records})
         tables = extract_tables(tmp_name)
     finally:
         os.unlink(tmp_name)

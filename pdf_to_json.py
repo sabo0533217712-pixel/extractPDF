@@ -112,7 +112,106 @@ def extract_tables(pdf_path: str) -> list[list[dict]]:
     return all_tables
 
 
+# טווחי x לשדות בדף שיקים (בפיקסלים, עם סבלנות)
+CHECK_FIELDS = [
+    ("סכום",          115, 160),
+    ("מספר שיק",      160, 215),
+    ("חשבון-סניף-בנק", 215, 400),
+    ("שם מפקיד",      215, 500),
+    ("תאריך הפקדה",   495, 560),
+    ("תאריך החזרה",    50, 115),
+    ("סיבת החזרה",     20,  55),
+]
+
+
+def _is_checks_pdf(words: list) -> bool:
+    """מזהה PDF שיקים לפי מילות מפתח בכותרת"""
+    header_words = {w[4] for w in words if w[1] < 200}
+    return "שהופקדו" in header_words or "שיקים" in header_words
+
+
+def extract_checks(pdf_path: str) -> list[dict]:
+    doc = pymupdf.open(pdf_path)
+    records = []
+    for page in doc:
+        words = page.get_text("words")
+        if not _is_checks_pdf(words):
+            continue
+
+        # חילוץ מטא-דאטה מהכותרת
+        header = {w[4]: w for w in words if w[1] < 250}
+        account_num = next((w[4] for w in words if w[1] < 160 and re.match(r'^\d{5,}$', w[4])), "")
+        branch = next((w[4] for w in words if w[1] < 160 and re.match(r'^\d{3}$', w[4])), "")
+
+        # קיבוץ מילים לפי שורה (y מעוגל), אחר כך מיזוג שורות שה-y שלהן קרוב (< 8 פיקסלים)
+        raw_rows: dict[int, list] = {}
+        for w in words:
+            if w[1] < 310 or w[1] > 690:
+                continue
+            row_key = round(w[1] / 5) * 5
+            raw_rows.setdefault(row_key, []).append(w)
+
+        # מיזוג שורות סמוכות
+        rows: dict[int, list] = {}
+        sorted_keys = sorted(raw_rows)
+        for key in sorted_keys:
+            merged = False
+            for existing_key in list(rows):
+                if abs(key - existing_key) <= 8:
+                    rows[existing_key].extend(raw_rows[key])
+                    merged = True
+                    break
+            if not merged:
+                rows[key] = list(raw_rows[key])
+
+        for row_words in rows.values():
+            # בדיקה שיש סכום בשורה (סימן לשיק)
+            amount_words = [w for w in row_words if w[0] >= 115 and w[2] <= 160]
+            if not amount_words or not re.match(r'^[\d,]+\.\d{2}$', amount_words[0][4]):
+                continue
+
+            def get_field(rw, x0, x1):
+                ws = [w for w in rw if w[0] >= x0 - TOLERANCE and w[2] <= x1 + TOLERANCE]
+                ws.sort(key=lambda w: -w[0])  # RTL
+                return " ".join(w[4] for w in ws).strip()
+
+            bank_field = get_field(row_words, 215, 400)  # "17-635-0000090909 מרכנתיל"
+            bank_match = re.match(r'^(\d{2})-(\d{3})-(\d+)\s*(.*)', bank_field)
+            # שם המפקיד: מה שאחרי המספר בשדה הבנק, או מילים בטווח x נפרד
+            name_from_bank = bank_match.group(4).strip() if bank_match else bank_field
+            name_extra = get_field(row_words, 400, 460)  # שמות ארוכים שנשפכים ימינה
+            full_name = (name_extra + " " + name_from_bank).strip() if name_extra else name_from_bank
+
+            record = {
+                "סוג תנועה": "שיק",
+                "סכום": fix_cell(get_field(row_words, 115, 160), is_amount=True),
+                "מספר שיק": get_field(row_words, 160, 215),
+                "חשבון": bank_match.group(3) if bank_match else "",
+                "סניף": bank_match.group(2) if bank_match else "",
+                "בנק": bank_match.group(1) if bank_match else "",
+                "שם": full_name,
+                "תאריך הפקדה": get_field(row_words, 495, 560),
+                "תאריך החזרה": get_field(row_words, 50, 115),
+                "סיבת החזרה": get_field(row_words, 20, 55),
+                "חשבון נמשך": account_num,
+                "סניף נמשך": branch,
+            }
+            records.append(record)
+    return records
+
+
 def pdf_to_json(pdf_path: str) -> str:
+    doc = pymupdf.open(pdf_path)
+    first_page_words = doc[0].get_text("words") if doc.page_count else []
+    doc.close()
+
+    if _is_checks_pdf(first_page_words):
+        records = extract_checks(pdf_path)
+        return json.dumps(
+            {"file": Path(pdf_path).name, "type": "שיקים", "count": len(records), "records": records},
+            ensure_ascii=False, indent=2,
+        )
+
     tables = extract_tables(pdf_path)
     if not tables:
         return json.dumps({"error": "No tables found", "file": pdf_path}, ensure_ascii=False)
