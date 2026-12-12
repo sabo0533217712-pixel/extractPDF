@@ -166,8 +166,9 @@ def extract_checks(pdf_path: str) -> list[dict]:
 
         for row_words in rows.values():
             # בדיקה שיש סכום בשורה (סימן לשיק)
-            amount_words = [w for w in row_words if w[0] >= 115 and w[2] <= 160]
-            if not amount_words or not re.match(r'^[\d,]+\.\d{2}$', amount_words[0][4]):
+            amount_words = [w for w in row_words if w[0] >= 113 and w[2] <= 160
+                            and re.match(r'^[\d,]+\.\d{2}$', w[4])]
+            if not amount_words:
                 continue
 
             def get_field(rw, x0, x1):
@@ -184,7 +185,7 @@ def extract_checks(pdf_path: str) -> list[dict]:
 
             record = {
                 "סוג תנועה": "שיק",
-                "סכום": fix_cell(get_field(row_words, 115, 160), is_amount=True),
+                "סכום": fix_cell(get_field(row_words, 113, 160), is_amount=True),
                 "מספר שיק": get_field(row_words, 160, 215),
                 "חשבון": bank_match.group(3) if bank_match else "",
                 "סניף": bank_match.group(2) if bank_match else "",
